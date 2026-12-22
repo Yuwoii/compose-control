@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: uv sync --frozen --all-extras
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run mypy
+      - run: uv run pytest
+      - name: docs/openapi.json is current
+        run: |
+          uv run python -m compose_control.openapi > docs/openapi.json
+          git diff --exit-code
+
+  docker-only:
+    name: test without the kubernetes package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: uv sync --frozen
+      - run: uv run --no-sync pytest
+
+  compose:
+    name: compose example
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: tests/compose/smoke.sh
+
+  scrub:
+    name: no private details
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: scrub check
+        env:
+          SCRUB_PRIVATE_PATTERNS: ${{ secrets.SCRUB_PRIVATE_PATTERNS }}
+          # Forks and dependabot get no secrets, so only the generic rules run there.
+          REQUIRE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.actor != 'dependabot[bot]' && '--require-private' || '' }}
+        run: python3 scripts/scrub_check.py --history $REQUIRE
