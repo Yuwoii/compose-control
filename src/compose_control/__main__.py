@@ -61,7 +61,7 @@ def _create_adapters(registry: Sequence[ServiceEntry]) -> dict[str, Orchestrator
         adapters["docker"] = DockerAdapter()
     if "k8s" in kinds:
         try:
-            from compose_control.k8s_adapter import KubernetesAdapter  # type: ignore[import-untyped]
+            from compose_control.k8s_adapter import KubernetesAdapter
         except ImportError as exc:
             raise ConfigError(
                 [

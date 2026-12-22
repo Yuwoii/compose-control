@@ -45,7 +45,7 @@ tests/conftest.py                      app factory, token, registry fixtures
 tests/fakes/docker.py                  FakeDocker: in-memory low-level client
 tests/fakes/kubernetes.py              FakeCluster with AppsV1Api and CoreV1Api methods
 tests/test_*.py                        see Tests
-tests/kind/{sample.yaml,setup.sh,test_kind.py}      CI only
+tests/kind/{sample.yaml,setup.sh,test_kind.py}     CI only
 tests/compose/{demo.yml,smoke.sh}                   CI only
 deploy/kubernetes/rbac.yaml            service account, Role, RoleBinding
 docs/design.md, docs/openapi.json      this file; generated schema
@@ -396,8 +396,9 @@ read files out of any container.
 
 Configuration: if `KUBECONFIG` is not set and `KUBERNETES_SERVICE_HOST` is, `load_incluster_config`; otherwise
 `load_kube_config(persist_config=False)`. Load into an own `Configuration`, not the global default, and set `retries =
-False` on it, or urllib3 repeats each timeout. Every call has `_request_timeout=(3, 10)`. A kubeconfig that runs an
-`exec` plugin does not work in the image, which has no such programs.
+False` on it, or urllib3 repeats each timeout. Every call has `_request_timeout=(3, 10)`. A kubeconfig that
+cannot be loaded is a `ConfigError`; YAML and structure errors are reported without details, because their text can quote
+a credential. A kubeconfig that runs an `exec` plugin does not work in the image, which has no such programs.
 
 Only these calls are used: `read_namespaced_deployment`, `patch_namespaced_deployment`, `list_namespaced_pod`,
 `read_namespaced_pod_log`. A `dict` body is sent as a strategic merge patch, where `null` removes an annotation.
@@ -411,7 +412,8 @@ deletion timestamp are ignored for status and used for logs.
 `desired` is `spec.replicas` (absent means 1), `ready` is `status.readyReplicas` or 0. `rolling` is true when
 `observedGeneration < metadata.generation`, `updatedReplicas < desired` or `status.replicas > updatedReplicas`. `failed` is
 true when the condition `Progressing` is `False`, or a main container waits with `CrashLoopBackOff`, `ImagePullBackOff`,
-`ErrImagePull`, `InvalidImageName`, `CreateContainerConfigError` or `CreateContainerError`. First match wins:
+`ErrImagePull`, `InvalidImageName`, `CreateContainerConfigError` or `CreateContainerError`. `<reason>` is that of the
+container if there is one, otherwise that of the condition. First match wins:
 
 | Condition | state | health | message |
 |---|---|---|---|
@@ -437,7 +439,8 @@ because compose-control has no state of its own and may be replaced while a serv
   and the `resourceVersion`. If the annotation is missing or does not match `[1-9][0-9]{0,3}`, use 1 and log it.
 - **restart**: read. If `desired == 0`, do what start does, as `docker restart` does for a stopped container. If
   `spec.paused` is true, `ServiceError` `rollout is paused`, as kubectl refuses too. Otherwise patch the pod template
-  annotation `kubectl.kubernetes.io/restartedAt` with the current UTC time in RFC 3339. No `resourceVersion` here.
+  annotation `kubectl.kubernetes.io/restartedAt` with the current UTC time in RFC 3339, with microseconds so that two
+  restarts within a second are two changes. No `resourceVersion` here.
 
 If someone scales the Deployment by hand after a `stop`, the annotation stays until the next `stop` or `start`. If they
 scale it back to 0, `start` uses that old count. This is accepted.
@@ -463,7 +466,8 @@ KEDA) can undo a stop; the README says so.
 3. Skip a pod that answers 400 (container not started) or 404 (pod gone). If all are skipped: `ServiceError`
    `no logs yet for '<ref>'`. Any other error fails the request.
 4. One pod: return its text unchanged. Several: merge by timestamp, insert `[<pod>] ` after the timestamp, keep the last
-   `tail` lines. A line without a valid timestamp stays behind the line before it.
+   `tail` lines. Compare parsed times, not text: fractions have different lengths and nodes may use other offsets. A line
+   without a valid timestamp stays behind the line before it and gets `[<pod>] ` at its start.
 
 ### Errors
 
@@ -471,9 +475,10 @@ KEDA) can undo a stop; the README says so.
 |---|---|
 | 404 on the Deployment | `status`: `missing`; otherwise `ServiceError` `deployment '<ref>' not found` |
 | 401, 403 | `BackendDenied` with verb and resource, e.g. `kubernetes: not allowed to patch deployments in 'apps'` |
-| 429, 5xx, `urllib3.exceptions.HTTPError` | `BackendUnavailable` |
+| 429, 5xx, `urllib3.exceptions.HTTPError` | `BackendUnavailable`; after a read timeout or 504 of a patch with the text that it may still complete |
+| `ApiException` with status 0 | `BackendUnavailable`; the client reports TLS errors and unknown content types this way |
 | other `ApiException` | `ServiceError` with `message` from the JSON body, or `HTTP <code>` |
-| `pydantic.ValidationError` (client 37 validates answers) | `ServiceError` `kubernetes: unexpected answer`, details in the log |
+| `ValueError`: invalid JSON or `pydantic.ValidationError` (client 37 validates answers) | `ServiceError` `kubernetes: unexpected answer`, details in the log |
 
 A 403 for one namespace must not mark the other entries, which is why only `BackendUnavailable` ends `status_all` early.
 
@@ -521,7 +526,8 @@ it fails if the behaviour is removed.
 - **kubernetes**: `FakeCluster` keeps `resourceVersion`, merges patches and can inject errors and concurrent changes.
   Every status row, stop/stop/start keeps the count, a conflict during stop, 3 conflicts, a missing or invalid
   annotation, restart while stopped and while paused, log merging, skipped pods, invalid UTF-8 in a log, every error
-  row. One test runs the real client against a local HTTP server and checks path, content type and body of the patches.
+  row. The rules in `rbac.yaml` are exactly the calls the adapter makes. The real client runs against a local HTTP
+  server, which checks path, content type and body of the requests; also both ways to configure it and broken kubeconfigs.
 - **api**: `/healthz` answers while every worker thread is blocked, response shapes, error codes, `unknown` entries when
   a backend is down, one call only to a dead backend, 501 without AdGuard, `null` metrics without or with a broken
   Prometheus, several series.
@@ -535,9 +541,10 @@ compose-control container, because the proxy accepts no other: `/containers/json
 container are refused.
 
 **kind test** (`tests/kind`, CI only): `setup.sh` applies `rbac.yaml` and a two-replica `web` Deployment in `apps`, and
-writes a kubeconfig with a token of the service account. `test_kind.py` uses only that kubeconfig: running and healthy;
-logs from both pods; restart replaces the pods; stop, stop, start returns to 2; a Deployment outside `resourceNames` gives
-502; a missing Deployment that RBAC allows gives `missing` (add its name to a test copy of the Role).
+writes a kubeconfig with a token of the service account to the path it is given. It refuses a context that is not a kind
+cluster. `test_kind.py` uses only that kubeconfig: running and healthy; logs from both pods; restart replaces the pods;
+stop, stop, start returns to 2; a Deployment outside `resourceNames` gives 502; a missing Deployment that RBAC allows
+gives `missing` (`setup.sh` adds its name to a copy of the Role).
 
 ## CI
 
@@ -548,7 +555,7 @@ logs from both pods; restart replaces the pods; stop, stop, start returns to 2; 
 | `test` | `uv sync --frozen --all-extras`, ruff check and format, mypy, pytest, regenerate the schema and `git diff --exit-code` |
 | `docker-only` | `uv sync --frozen` without extras, then pytest; the Kubernetes tests skip themselves |
 | `compose` | `tests/compose/smoke.sh`, which writes a `.env`, builds the image and starts the example |
-| `kind` | `helm/kind-action@v1`, `tests/kind/setup.sh`, `pytest -m kind` |
+| `kind` | `uv sync --frozen --all-extras`, `helm/kind-action@v1`, `tests/kind/setup.sh <file>`, `pytest -m kind` with `KUBECONFIG=<file>` |
 | `scrub` | full history, `scripts/scrub_check.py --history` with the secret `SCRUB_PRIVATE_PATTERNS`; `--require-private` only on pushes to `main` that are not from dependabot |
 
 Actions (majors current in December 2026): `actions/checkout@v7`, `docker/setup-buildx-action@v4`,

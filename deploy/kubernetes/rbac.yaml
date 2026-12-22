@@ -1,0 +1,39 @@
+# What compose-control needs in the cluster. Example for the Deployment "web" in the namespace "apps", which must exist.
+#
+# - Repeat the Role and the RoleBinding for each namespace, and list your Deployments in resourceNames.
+# - Pod names are not known in advance, so the logs of all pods in the namespace are readable.
+# - "patch" on a Deployment also allows changing its image. Treat this account as able to run code in the namespace.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: compose-control
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: compose-control
+  namespace: compose-control
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: compose-control
+  namespace: apps
+rules:
+  - { apiGroups: [apps], resources: [deployments], resourceNames: [web], verbs: [get, patch] }
+  - { apiGroups: [""], resources: [pods], verbs: [list] }
+  - { apiGroups: [""], resources: [pods/log], verbs: [get] }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: compose-control
+  namespace: apps
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: compose-control
+subjects:
+  - kind: ServiceAccount
+    name: compose-control
+    namespace: compose-control
