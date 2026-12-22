@@ -12,6 +12,7 @@ from conftest import AUTH, TOKEN
 
 HEAD = b"POST /api/services/web/stop HTTP/1.1\r\nHost: x\r\n"
 CHUNKED = b"POST /healthz HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n"
+GET = b"GET /healthz HTTP/1.1\r\nHost: x\r\n\r\n"
 LAST_GET = b"GET /healthz HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"
 FLOOD = 8 * 1024 * 1024  # far above the 64 KiB limit plus all socket buffers
 
@@ -75,6 +76,7 @@ def cpu_seconds(pid):
         pytest.param(HEAD, b"a", id="one endless line"),
         pytest.param(CHUNKED + b"0\r\n", b"a:b\r\n", id="trailers"),
         pytest.param(CHUNKED, b"1\r\nx\r\n", id="body after the response"),
+        pytest.param(b"", GET, id="pipelined requests"),
     ],
 )
 def test_endless_input_is_cut_off(port, head, line):
@@ -112,6 +114,15 @@ def test_a_small_unread_body_keeps_the_connection(port):
         while data := connection.recv(65536):
             answer += data
     assert b"HTTP/1.1 200 " in answer
+
+
+def test_a_few_pipelined_requests_are_answered(port):
+    with socket.create_connection(("127.0.0.1", port), timeout=20) as connection:
+        connection.sendall(GET * 10 + LAST_GET)
+        answer = b""
+        while data := connection.recv(65536):
+            answer += data
+    assert answer.count(b"HTTP/1.1 200 ") == 11
 
 
 def test_a_long_cookie_is_accepted(port):

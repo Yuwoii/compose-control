@@ -14,6 +14,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - compose example with a socket proxy that allows only the needed calls for the listed containers
 - optional: AdGuard Home protection, statistics and cache flush
 - optional: memory, disk and power figures in `/api/overview`
-- token check before the request body is read, and limits on the size of request head and body
+- token check before the request body is read, and limits on the size of request head and body and on pipelined requests
 - check of the whole configuration at start
 - OpenAPI schema in `docs/openapi.json`

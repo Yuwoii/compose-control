@@ -1,8 +1,11 @@
-"""uvicorn with a limit on the request head and on a body nobody reads.
+"""uvicorn with limits on the request head, on a body nobody reads and on pipelined requests.
 
 uvicorn parses the head before the app runs, and its httptools parser has no limit, so a client without a token could
 fill the memory with endless headers. The h11 parser has a limit, but it is pure Python: 1 MB of 1-byte chunks blocks
 the event loop for seconds.
+
+uvicorn also queues requests that arrive before the previous answer is complete. It stops reading then, but reads
+another block after each answer, so without a limit the queue of a client that only sends keeps growing.
 """
 
 import uvicorn
@@ -11,11 +14,13 @@ from uvicorn.protocols.http.httptools_impl import HttpToolsProtocol
 
 MAX_HEAD = 64 * 1024  # bytes
 MAX_IGNORED = 64 * 1024  # body bytes that arrive after the response is complete
+MAX_PIPELINED = 16  # requests waiting for the answer to an earlier one
 
 
 class BoundedHeadProtocol(HttpToolsProtocol):
     """Drops a client that sends more than MAX_HEAD bytes without completing a head or delivering body data (this also
-    covers endless trailers), or that keeps sending a body after its response."""
+    covers endless trailers), that keeps sending a body after its response, or that has more than MAX_PIPELINED requests
+    waiting for an answer."""
 
     _pending = 0
     _ignored = 0
@@ -29,6 +34,9 @@ class BoundedHeadProtocol(HttpToolsProtocol):
     def on_headers_complete(self) -> None:
         self._pending = self._ignored = 0
         super().on_headers_complete()
+        if len(self.pipeline) > MAX_PIPELINED:
+            # An exception stops the parser at once. uvicorn then answers 400 and closes the connection.
+            raise RuntimeError("too many pipelined requests")
 
     def on_body(self, body: bytes) -> None:
         self._pending = 0
