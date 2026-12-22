@@ -25,6 +25,7 @@ class Prometheus:
 
     def __call__(self, request):
         assert request.url.path == "/prom/api/v1/query"
+        assert set(request.extensions["timeout"].values()) == {3}
         query = request.url.params["query"]
         self.queries.append(query)
         failure = self.failures.get(len(self.queries))
@@ -133,6 +134,7 @@ def test_a_later_failure_keeps_what_is_known(overview, prometheus):
 def test_power(make_app, caplog, answer, watts):
     def handle(request):
         assert str(request.url) == "http://192.0.2.1/?key=hunter2"
+        assert set(request.extensions["timeout"].values()) == {3}
         if isinstance(answer, Exception):
             raise answer
         return answer

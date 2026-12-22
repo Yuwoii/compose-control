@@ -175,6 +175,13 @@ def test_errors_after_the_check(docker, adapter, call, error, expected, text):
     assert text in str(caught.value)
 
 
+def test_a_long_explanation_is_cut(docker, adapter):
+    docker.action_error = api_error(500, "x" * 1000)
+    with pytest.raises(ServiceError) as caught:
+        adapter.stop(WEB)
+    assert str(caught.value) == "docker: web: " + "x" * 300
+
+
 @pytest.mark.parametrize("action", ["restart", "start", "stop"])
 def test_timeout_of_an_action(docker, adapter, action):
     docker.action_error = requests.ReadTimeout("http://secret-host")

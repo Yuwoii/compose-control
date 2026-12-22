@@ -112,6 +112,13 @@ def test_every_request_passes_the_proxy_rules(daemon, adapter, allowed):
     assert made[10:] == [inspect]
 
 
+def test_the_default_client(daemon, monkeypatch):
+    monkeypatch.setenv("DOCKER_HOST", f"unix://{daemon.server_address}")
+    adapter = DockerAdapter()
+    assert adapter.status(WEB).state == "running"
+    assert adapter._client().timeout == 10
+
+
 @pytest.mark.parametrize(
     ("method", "path"),
     [

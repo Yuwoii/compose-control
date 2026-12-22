@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import threading
 
 import httpx
@@ -81,8 +82,10 @@ def test_container_environment_is_never_returned(client):
 
 
 @pytest.mark.parametrize(("action", "state"), [("stop", "exited"), ("start", "running"), ("restart", "running")])
-def test_actions(client, docker, action, state):
+def test_actions(client, docker, caplog, action, state):
+    caplog.set_level(logging.INFO, logger="compose_control")
     answer = client.post(f"/api/services/database/{action}")
+    assert caplog.messages == [f"{action} database (docker web-db)"]
     assert answer.json() == {"ok": True, "service": "database", "action": action}
     assert docker.state("web-db") == state
     assert [(method, ref) for method, ref, _ in docker.calls] == [(action, "web-db")]
