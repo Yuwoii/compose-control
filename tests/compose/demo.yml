@@ -1,0 +1,14 @@
+# Two containers for smoke.sh. Only the first is in the registry and in CONTROLLED_CONTAINERS.
+name: compose-control-demo
+
+services:
+  listed:
+    image: busybox:1.37
+    container_name: demo-listed
+    init: true
+    command: ["sh", "-c", "while true; do echo tick; sleep 1; done"]
+  unlisted:
+    image: busybox:1.37
+    container_name: demo-unlisted
+    init: true
+    command: ["sleep", "3600"]
