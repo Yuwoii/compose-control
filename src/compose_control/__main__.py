@@ -19,7 +19,7 @@ def main() -> int:
     logging.getLogger("httpx").setLevel(logging.WARNING)  # it logs every request with its URL
     try:
         settings, registry = _load_config()
-        adapters = _create_adapters(registry)
+        adapters = _create_adapters(registry, settings.services_file.name)
     except ConfigError as exc:
         print(*exc.problems, sep="\n", file=sys.stderr)
         return 2
@@ -54,7 +54,7 @@ def _load_config() -> tuple[Settings, tuple[ServiceEntry, ...]]:
     return settings, registry
 
 
-def _create_adapters(registry: Sequence[ServiceEntry]) -> dict[str, Orchestrator]:
+def _create_adapters(registry: Sequence[ServiceEntry], registry_name: str) -> dict[str, Orchestrator]:
     kinds = {entry.kind for entry in registry}
     adapters: dict[str, Orchestrator] = {}
     if "docker" in kinds:
@@ -65,7 +65,7 @@ def _create_adapters(registry: Sequence[ServiceEntry]) -> dict[str, Orchestrator
         except ImportError as exc:
             raise ConfigError(
                 [
-                    'services.yaml uses kind "k8s", but the kubernetes package is not installed: '
+                    f'{registry_name} uses kind "k8s", but the kubernetes package is not installed: '
                     "pip install '.[kubernetes]'"
                 ]
             ) from exc

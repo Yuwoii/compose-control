@@ -49,6 +49,7 @@ def test_protection(client, adguard, action, enabled):
     [request] = adguard.requests
     assert (request.method, str(request.url)) == ("POST", "http://adguard.example.com:3000/control/protection")
     assert json.loads(request.content) == {"enabled": enabled, "duration": 0}
+    assert set(request.extensions["timeout"].values()) == {10}
     assert request.headers["authorization"] == httpx.BasicAuth("admin", "hunter2")._auth_header
 
 
@@ -82,7 +83,14 @@ def test_stats_without_queries(client, adguard):
 
 @pytest.mark.parametrize(
     "stats",
-    [[], None, {"num_dns_queries": "many"}, {"num_dns_queries": [1]}, {"top_blocked_domains": [{"a": "b"}]}],
+    [
+        [],
+        None,
+        {"num_dns_queries": "many"},
+        {"num_dns_queries": [1]},
+        {"top_blocked_domains": [{"a": "b"}]},
+        {"top_blocked_domains": {"a": 1}},
+    ],
 )
 def test_stats_of_another_shape(client, adguard, stats):
     adguard.answers["/control/stats"] = stats

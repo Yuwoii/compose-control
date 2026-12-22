@@ -31,7 +31,7 @@ class AdGuardClient:
                 blocked_percent=round((blocked or 0) / queries * 100, 1) if queries else None,
                 top_blocked=(stats.get("top_blocked_domains") or [])[:5],
             )
-        except (ValueError, TypeError, AttributeError) as exc:  # not JSON, or other types than documented
+        except (ValueError, TypeError, LookupError, AttributeError) as exc:  # not JSON or not as documented
             raise IntegrationError("adguard: unexpected answer") from exc
 
     def flush_cache(self) -> None:
