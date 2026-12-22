@@ -109,6 +109,8 @@ A status:
 
 `state` is `running`, `exited`, `restarting`, `missing` or `unknown`, plus Docker's `created`, `paused`, `removing` and
 `dead`. If a backend cannot be reached, its services are `unknown` with the reason in `message`; the list still works.
+A Deployment is `running` when at least one replica is ready, `restarting` when none is, and `exited` when it is scaled
+to 0; `message` says how many are ready if that is not all of them or a rollout is in progress.
 
 A Docker container gets 15 seconds to stop before it is killed, so give `stop` and `restart` a client timeout of at least
 30 seconds.
@@ -123,8 +125,8 @@ Errors are `{"detail": "..."}`:
 | 413 | request body over 16 KiB |
 | 422 | invalid `tail` (here `detail` is a list) |
 | 501 | the AdGuard integration is not configured |
-| 502 | the socket proxy or Kubernetes RBAC rejected the call, or AdGuard failed or cannot be reached |
-| 503 | Docker or the Kubernetes API cannot be reached |
+| 502 | the socket proxy or Kubernetes does not permit the call, or AdGuard failed or cannot be reached |
+| 503 | Docker or the Kubernetes API cannot be reached, or did not answer in time; then an action may still complete |
 
 ## Configuration
 
@@ -165,8 +167,8 @@ Inside a pod, the pod's service account is used. Otherwise, or if `KUBECONFIG` i
 compose example, mount the kubeconfig read-only, make it readable for user 10001 and set `KUBECONFIG` to its path in the
 container. A kubeconfig that calls a login program (`exec`) does not work in the image.
 
-[deploy/kubernetes/rbac.yaml](deploy/kubernetes/rbac.yaml) has the permissions it needs; change the namespace and the
-Deployment names to yours.
+[deploy/kubernetes/rbac.yaml](deploy/kubernetes/rbac.yaml) has the permissions it needs, for one Deployment `web` in
+the namespace `apps`; change both to yours and repeat the Role and RoleBinding for each namespace.
 
 | Action | What happens |
 |---|---|
@@ -175,7 +177,7 @@ Deployment names to yours.
 | start | scales back to the stored count, or to 1 if there is none |
 | restart while stopped | starts it, as Docker does |
 | stop or start twice | the second call changes nothing and succeeds |
-| logs | last lines of up to 10 pods, merged by time; with several pods each line shows the pod name |
+| logs | last lines of the 10 newest pods, merged by time; with several pods each line shows the pod name |
 
 Actions return when Kubernetes has accepted the change. Watch `state` and `health` for the result.
 
@@ -229,8 +231,8 @@ CI also starts the compose example with a real Docker daemon and runs the Kubern
 ## AI authorship
 
 Claude (Anthropic) wrote most of this code, its tests and its documentation. It is extracted from a private project
-that the author designed and runs. The Kubernetes adapter is new and was not part of that project. Read the code before
-you give it access to your services.
+that the author designed and runs. The Kubernetes adapter is new: that project controls Docker only, so the adapter has
+been tested but not used in daily operation. Read the code before you give it access to your services.
 
 ## License
 
