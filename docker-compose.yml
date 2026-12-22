@@ -1,0 +1,55 @@
+# 1. cp .env.example .env && chmod 600 .env, then fill it in
+# 2. cp services.example.yaml services.yaml, then list your containers
+# 3. docker compose up -d --build
+
+name: compose-control
+
+services:
+  compose-control:
+    image: ghcr.io/yuwoii/compose-control:${COMPOSE_CONTROL_VERSION:-latest}
+    build: .
+    restart: unless-stopped
+    depends_on: [socket-proxy]
+    env_file: .env
+    environment:
+      # These win over .env, so a value there cannot break the port mapping below.
+      DOCKER_HOST: tcp://socket-proxy:2375
+      SERVICES_FILE: /config/services.yaml
+      BIND_HOST: 0.0.0.0
+      BIND_PORT: 9700
+    volumes:
+      - ./services.yaml:/config/services.yaml:ro
+    ports:
+      # Published ports usually bypass host firewalls such as UFW, so the address is what keeps this private.
+      - "${PUBLISH_ADDRESS:-127.0.0.1}:9700:9700"
+    networks: [default, docker-api]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 256m
+
+  # The only container with the Docker socket. It lets through the calls below for the containers in
+  # CONTROLLED_CONTAINERS and refuses everything else.
+  socket-proxy:
+    image: wollomatic/socket-proxy:1.14.0
+    restart: unless-stopped
+    user: "65534:${DOCKER_GID:?set it in .env}"
+    command:
+      - '-listenip=0.0.0.0'
+      - '-allowfrom=compose-control'
+      # The proxy puts ^ and $ around each pattern. The outer parentheses are needed for that.
+      - '-allowGET=(/version|/v1\.[0-9]+/containers/(${CONTROLLED_CONTAINERS:?set it in .env})/(json|logs))'
+      - '-allowPOST=/v1\.[0-9]+/containers/(${CONTROLLED_CONTAINERS})/(start|stop|restart)'
+    volumes:
+      # Read-only protects the socket file. It does not make the Docker API read-only; the rules above do.
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks: [docker-api]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 64m
+
+networks:
+  docker-api:
+    internal: true
