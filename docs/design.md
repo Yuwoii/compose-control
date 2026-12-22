@@ -1,7 +1,7 @@
 # Design
 
 compose-control is a fixed-registry control API over Docker and Kubernetes. This file is the contract for the code:
-where it gives a value, name or shape, use exactly that. Everything else is the implementer's choice.
+where it gives a value, name or shape, the code uses exactly that.
 
 ## Changes from the original
 
@@ -157,7 +157,7 @@ def serve(app: ASGIApp, host: str, port: int) -> None: ...
 ```
 
 `__main__.py` creates an adapter only for the kinds the registry uses. It imports `k8s_adapter` only for `k8s`; if that
-fails with `ImportError`, the error is `services.yaml uses kind "k8s", but the kubernetes package is not installed:
+fails with `ImportError`, the error is `<registry file> uses kind "k8s", but the kubernetes package is not installed:
 pip install '.[kubernetes]'`.
 
 ## HTTP contract
@@ -245,8 +245,8 @@ name. `info.version` is the API version `"1"`, not the package version, so a rel
 **Decision: the app serves no schema and no documentation pages** (`docs_url`, `redoc_url` and `openapi_url` are
 `None`). `docs/openapi.json` is generated, committed and checked by CI.
 
-- The original's `/docs` page loads JavaScript from a CDN and has a field for the token, so
-  third-party code would run next to a credential that can stop services.
+- FastAPI's `/docs` page loads JavaScript from a CDN and has a field for the token, so third-party code would run
+  next to a credential that can stop services.
 - The schema is not secret, since this repository is public. Serving it with auth would protect nothing, and
   serving it without auth would add a second public route and tell a scanner what it has found.
 - A committed file shows contract changes in a review, and client generators can use it without a running server.
@@ -302,10 +302,12 @@ FastAPI reads the body before it runs dependencies. The routes under `/api` also
 (`HTTPBearer(auto_error=False)`), which puts the scheme in the schema and is a second check.
 
 `BoundedHeadProtocol` subclasses uvicorn's `HttpToolsProtocol`, because uvicorn's httptools parser has no limit on the
-request head and its h11 parser is slow enough with 1-byte chunks to block the event loop. Keep the original logic:
+request head and its h11 parser is slow enough with 1-byte chunks to block the event loop. Its limits:
 
 - `MAX_HEAD = 64 KiB` of data without a completed head or any body data: 400 and close. This also covers endless trailers.
 - `MAX_IGNORED = 64 KiB` of body after the response is complete: close.
+- `MAX_PIPELINED = 16` requests waiting for the answer to an earlier one: 400 and close. uvicorn pauses reading when it
+  queues a request, but resumes after each answer even if the queue is not empty, so the queue would grow without end.
 
 `serve()` calls `uvicorn.run(app, host=host, port=port, http=BoundedHeadProtocol, ws="none")`. Nothing else may start the
 app in the image; a plain `uvicorn` command has no head limit.
@@ -516,9 +518,9 @@ it fails if the behaviour is removed.
   counting (on a small test app with a body); every operation in the schema except `GET /healthz` answers 401 without a
   token, and so do unknown paths; `/docs`, `/redoc`, `/openapi.json` answer 404 with one.
 - **server**: start `python -m compose_control` in a subprocess on a free port of 127.0.0.1 with a temporary registry.
-  Endless tiny headers, one endless line, endless trailers and an endless body after the response are cut off, and
-  `/healthz` still answers afterwards; a 16 kB cookie works; 180,000 one-byte chunks cost less than 2 s of CPU time; a
-  small unread body keeps the connection usable. Bad configuration exits with 2.
+  Endless tiny headers, one endless line, endless trailers, an endless body after the response and endless pipelined
+  requests are cut off, and `/healthz` still answers afterwards; a few pipelined requests are answered; a 16 kB
+  cookie works; 180,000 one-byte chunks cost less than 2 s of CPU time; a small unread body keeps the connection usable. Bad configuration exits with 2.
 - **docker**: states, health, uptime parsing, every error row, retry after a failed first connection, a refused
   `GET /version`, and no action when Docker returns a container with another name (ID prefix). One test runs real
   docker-py against a fake daemon on a Unix socket and checks each recorded request against the patterns in
@@ -556,7 +558,7 @@ gives `missing` (`setup.sh` adds its name to a copy of the Role).
 | `docker-only` | `uv sync --frozen` without extras, then pytest; the Kubernetes tests skip themselves |
 | `compose` | `tests/compose/smoke.sh`, which writes a `.env`, builds the image and starts the example |
 | `kind` | `uv sync --frozen --all-extras`, `helm/kind-action@v1`, `tests/kind/setup.sh <file>`, `pytest -m kind` with `KUBECONFIG=<file>` |
-| `scrub` | full history, `scripts/scrub_check.py --history` with the secret `SCRUB_PRIVATE_PATTERNS`; `--require-private` only on pushes to `main` that are not from dependabot |
+| `scrub` | full history, `scripts/scrub_check.py --history` with the secret `SCRUB_PRIVATE_PATTERNS`; `--require-private` only on pushes to `main` of this repository that are not from dependabot |
 
 Actions (majors current in December 2026): `actions/checkout@v7`, `docker/setup-buildx-action@v4`,
 `docker/build-push-action@v7`, `docker/login-action@v4`, `docker/metadata-action@v6`, `docker/setup-qemu-action@v4`.
@@ -565,16 +567,3 @@ Actions (majors current in December 2026): `actions/checkout@v7`, `docker/setup-
 `release.yml` runs only on tags `v*.*.*`: CI, then a multi-arch image (amd64, arm64) on GHCR, then a GitHub release with
 the notes from the CHANGELOG. Only the image job gets `packages: write` and only the release job `contents: write`.
 Dependabot, monthly: `uv`, `docker`, `docker-compose` (for the proxy image), `github-actions`.
-
-## Build order
-
-1. `pyproject.toml`, lock file, `errors`, `settings`, `registry`, `models`, with tests.
-2. `orchestrator`, `docker_adapter`, the Docker fake and the recorded-request test.
-3. `guard`, `api`, `openapi`, with tests; commit the schema.
-4. `server`, `__main__` and the server tests.
-5. `adguard`, `metrics` and their routes.
-6. `k8s_adapter`, its fake, `rbac.yaml`.
-7. Dockerfile, compose example, `.env.example`, `services.example.yaml`; build the image and start it once without a
-   Docker socket: `/healthz` answers and entries are `unknown`.
-8. CI, the compose and kind scripts, release workflow, CHANGELOG, SECURITY, issue templates.
-9. Check every statement in the README against the code, and correct the README where they differ.

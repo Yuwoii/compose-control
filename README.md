@@ -52,9 +52,12 @@ cp services.example.yaml services.yaml
 Set three values in `.env`:
 
 ```sh
-CONTROL_API_TOKEN=        # openssl rand -hex 32
-DOCKER_GID=               # stat -c '%g' /var/run/docker.sock
-CONTROLLED_CONTAINERS=    # container names the proxy lets through, for example web|web-db
+# create one with: openssl rand -hex 32
+CONTROL_API_TOKEN=
+# the output of: stat -c '%g' /var/run/docker.sock
+DOCKER_GID=
+# names of the containers the proxy lets through
+CONTROLLED_CONTAINERS=web|web-db
 ```
 
 List the same containers in `services.yaml`:
@@ -67,16 +70,21 @@ List the same containers in `services.yaml`:
 Start it and call it:
 
 ```sh
-docker compose up -d --build
+docker compose up -d --build --wait
 export TOKEN=...          # the value of CONTROL_API_TOKEN
 curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:9700/api/services
 curl -H "Authorization: Bearer $TOKEN" -X POST http://127.0.0.1:9700/api/services/web/restart
 ```
 
-A mistake in `.env` or `services.yaml` stops the program at start and lists every problem it found:
-`docker compose logs compose-control`. After a change to `services.yaml`, run
-`docker compose up -d --force-recreate compose-control`. The container runs as user 10001, so `services.yaml` must be
-readable for others (`chmod 644`).
+If the first command fails, or the API answers `docker: cannot reach the API`:
+
+- `docker compose logs compose-control` lists every mistake in `.env` and `services.yaml`. The program exits, and Docker
+  keeps restarting it until they are corrected. The container runs as user 10001, so `services.yaml` must be readable for
+  others (`chmod 644`).
+- `docker compose logs socket-proxy` shows `permission denied` if `DOCKER_GID` is wrong.
+
+After a change to `services.yaml`, run `docker compose up -d --force-recreate compose-control`. A new Docker container
+must also be added to `CONTROLLED_CONTAINERS`.
 
 Do not list compose-control or its socket proxy in the registry. The API would stop itself and could not start again.
 
@@ -145,8 +153,11 @@ Errors are `{"detail": "..."}`:
 | `POWER_URL` | (off) | URL that returns JSON with a number `watts` |
 
 `docker-compose.yml` reads four more: `DOCKER_GID`, `CONTROLLED_CONTAINERS`, `PUBLISH_ADDRESS` (default `127.0.0.1`)
-and `COMPOSE_CONTROL_VERSION` (image tag, default `latest`). It sets `BIND_HOST`, `BIND_PORT`, `SERVICES_FILE` and
-`DOCKER_HOST` itself. `CONTROLLED_CONTAINERS` is a regular expression: separate names with `|` and write a dot as `[.]`.
+and `COMPOSE_CONTROL_VERSION` (tag of the image it builds or pulls, default `latest`). It sets `BIND_HOST`, `BIND_PORT`,
+`SERVICES_FILE` and `DOCKER_HOST` itself; if port 9700 is taken on the host, change the first 9700 under `ports` there.
+`CONTROLLED_CONTAINERS` is a regular expression: separate names with `|` and write a dot as `[.]`.
+
+In `.env`, put a value that contains `$`, `#` or a space in single quotes. Compose would change or shorten it otherwise.
 
 ### Registry fields
 
@@ -199,7 +210,7 @@ Anyone with the token can stop every service in the registry and read its logs. 
 - **Kubernetes RBAC has a limit.** Restart needs `patch` on the Deployment, and `patch` can also change its image. Treat
   the service account as able to run code in the namespaces you bind it to, and only list the Deployments you need.
 - **The token is checked before the request body is read**, in constant time. Request heads are cut off at about 64 KiB
-  and bodies at 16 KiB.
+  and bodies at 16 KiB, and a connection with more than 16 requests waiting for an answer is closed.
 - **No documentation pages are served**, and no schema: see [docs/design.md](docs/design.md#openapi).
 - The containers run as a non-root user with a read-only file system, no capabilities and `no-new-privileges`.
 
@@ -217,6 +228,8 @@ private. Reporting a problem: [SECURITY.md](SECURITY.md).
 
 ## Development
 
+You need [uv](https://docs.astral.sh/uv/).
+
 ```sh
 uv sync --all-extras
 uv run ruff check . && uv run ruff format --check .
@@ -225,14 +238,14 @@ uv run pytest                 # fakes only: no Docker, cluster or network needed
 uv run python -m compose_control.openapi > docs/openapi.json    # after an API change
 ```
 
-CI also starts the compose example with a real Docker daemon and runs the Kubernetes tests in a
-[kind](https://kind.sigs.k8s.io/) cluster.
+CI has two more jobs: one starts the compose example with a real Docker daemon, the other runs the Kubernetes adapter in
+a [kind](https://kind.sigs.k8s.io/) cluster.
 
 ## AI authorship
 
 Claude (Anthropic) wrote most of this code, its tests and its documentation. It is extracted from a private project
 that the author designed and runs. The Kubernetes adapter is new: that project controls Docker only, so the adapter has
-been tested but not used in daily operation. Read the code before you give it access to your services.
+automated tests but has not been used in daily operation. Read the code before you give it access to your services.
 
 ## License
 
