@@ -41,6 +41,22 @@ jobs:
       - uses: actions/checkout@v7
       - run: tests/compose/smoke.sh
 
+  kind:
+    name: kubernetes tests in a kind cluster
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: uv sync --frozen --all-extras
+      - uses: helm/kind-action@v1
+      - run: tests/kind/setup.sh "$RUNNER_TEMP/kubeconfig"
+      - run: uv run pytest -m kind
+        env:
+          KUBECONFIG: ${{ runner.temp }}/kubeconfig
+      - name: state of the cluster
+        if: failure()
+        run: kubectl -n apps describe deployments,pods
+
   scrub:
     name: no private details
     runs-on: ubuntu-latest
