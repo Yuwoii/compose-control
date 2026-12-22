@@ -1,0 +1,14 @@
+# Local configuration: never commit
+.env
+.env.*
+!.env.example
+services.yaml
+
+# Tooling output
+.venv/
+__pycache__/
+*.egg-info/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+dist/

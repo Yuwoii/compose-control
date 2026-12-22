@@ -1,0 +1,64 @@
+[project]
+name = "compose-control"
+version = "0.1.0.dev0"
+description = "A small HTTP API that restarts, starts, stops and reads the logs of the services listed in a file"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Yuwoii" }]
+requires-python = ">=3.12"
+classifiers = ["Private :: Do Not Upload"]
+dependencies = [
+    "docker>=7.2,<8",
+    "fastapi>=0.168",
+    "httptools>=0.9",
+    "httpx>=0.29",
+    "pydantic>=2",
+    "PyYAML>=6",
+    # server.py subclasses a protocol class that is not public API. Check it before raising this limit.
+    "uvicorn>=0.58,<0.59",
+]
+
+[project.optional-dependencies]
+kubernetes = ["kubernetes>=37.0.3,<38"]
+
+[dependency-groups]
+dev = [
+    "httpx2>=2.18",  # for starlette.testclient
+    "mypy>=2.5",
+    "pytest>=9.2",
+    "ruff>=0.17",
+    "types-PyYAML>=6",
+    "types-requests>=2.32",
+]
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/compose_control"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["tests"]
+addopts = "-m 'not kind'"
+markers = ["kind: needs a Kubernetes cluster prepared by tests/kind/setup.sh"]
+
+[tool.ruff]
+line-length = 120
+extend-exclude = ["*.md", "scripts/scrub_check.py"]  # the script is shared unchanged between repositories
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "SIM", "RUF"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S"]
+
+[tool.mypy]
+files = ["src"]
+strict = true
+
+[[tool.mypy.overrides]]
+module = ["docker.*"]  # ships no type information
+ignore_missing_imports = true

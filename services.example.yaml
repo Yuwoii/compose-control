@@ -1,0 +1,12 @@
+# The services compose-control may control. Copy to services.yaml and change it to yours.
+# name:  used in the URL (lower-case letters, digits and "-")
+# kind:  docker or k8s
+# ref:   docker: the exact container name; k8s: namespace/deployment
+# label: optional display name
+# group: optional, for grouping in a client
+#
+# Docker containers must also be in CONTROLLED_CONTAINERS in .env. Do not list compose-control or its socket proxy.
+
+- { name: web,      kind: docker, ref: web,    label: Website,  group: apps }
+- { name: database, kind: docker, ref: web-db, label: Database, group: storage }
+# - { name: api, kind: k8s, ref: apps/api, label: API, group: apps }
