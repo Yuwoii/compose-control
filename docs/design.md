@@ -502,7 +502,7 @@ be narrower for stop and start, but restart needs `patch` anyway, and one patch 
 
 ## Image
 
-Multi-stage on `python:3.12-slim`. The build stage uses the pinned `uv` image and `uv sync --frozen --no-dev
+Multi-stage on `python:3.15-slim`. The build stage uses the pinned `uv` image and `uv sync --frozen --no-dev
 --no-editable --extra kubernetes`; the final stage has only the virtual environment, `USER 10001:10001`,
 `BIND_HOST=0.0.0.0`, a `HEALTHCHECK` on `/healthz` at `BIND_PORT` with the standard library, and `CMD ["python", "-m",
 "compose_control"]`. There is one image for both kinds: the extra costs space but is never imported for Docker-only use.
